@@ -82,13 +82,14 @@ jobs:
       - name: Generate VEX blueprint
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          REPO_OWNER: ${{ github.repository_owner }}
         run: |
           python3 generate-vex.py \
             --grype-report /tmp/grype-amd64.json \
             --grype-report /tmp/grype-arm64.json \
             --app prometheus \
             --version "${VERSION}" \
-            --repo-owner "${{ github.repository_owner }}" \
+            --repo-owner "${REPO_OWNER}" \
             --output "/tmp/gl-fips-prometheus-${VERSION}.vex.cdx.json"
 
       - name: Attest VEX
