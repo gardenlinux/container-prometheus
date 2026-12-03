@@ -2,9 +2,9 @@
 """
 Generate a CycloneDX 1.6 standalone VEX blueprint from one or more Grype JSON reports.
 
-All CVEs found by Grype are emitted with analysis.state = "in_triage".
-No assertions are made. The intent is to produce a skeleton that an external
-system (e.g. glvd2) can later enrich with real triage decisions.
+All vulnerabilities found by Grype (CVE-*, GHSA-*, GO-*, etc.) are emitted with
+analysis.state = "in_triage". No assertions are made. The intent is to produce a
+skeleton that an external system (e.g. glvd2) can later enrich with real triage decisions.
 
 The document declares the container image as a CycloneDX component so that
 affects[].ref can point to it via a stable bom-ref (the container purl),
@@ -30,34 +30,37 @@ def parse_args():
     return p.parse_args()
 
 
-def collect_cves(grype_reports):
-    """Return a dict of CVE-ID -> {description, severity, source_url} from all reports."""
-    cves = {}
+def collect_vulns(grype_reports):
+    """Return a dict of vuln-ID -> {description, severity, source_url} from all reports.
+
+    Accepts all IDs grype emits: CVE-*, GHSA-*, GO-*, etc.
+    """
+    vulns = {}
     for path in grype_reports:
         with open(path) as f:
             report = json.load(f)
         for match in report.get("matches", []):
             vuln = match.get("vulnerability", {})
-            cve_id = vuln.get("id", "")
-            if not cve_id.startswith("CVE-"):
+            vuln_id = vuln.get("id", "")
+            if not vuln_id:
                 continue
-            if cve_id in cves:
+            if vuln_id in vulns:
                 continue
-            cves[cve_id] = {
+            vulns[vuln_id] = {
                 "description": vuln.get("description", ""),
                 "severity": vuln.get("severity", ""),
                 "source_url": vuln.get("dataSource", ""),
             }
-    return cves
+    return vulns
 
 
-def build_vex(app, version, repo_owner, cves):
+def build_vex(app, version, repo_owner, vulns):
     image_purl = f"pkg:oci/gl-fips-{app}@{version}"
     image_bom_ref = image_purl
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     vulnerabilities = []
-    for cve_id, meta in sorted(cves.items()):
+    for cve_id, meta in sorted(vulns.items()):
         entry = {
             "bom-ref": cve_id,
             "id": cve_id,
@@ -115,9 +118,9 @@ def build_vex(app, version, repo_owner, cves):
 
 def main():
     args = parse_args()
-    cves = collect_cves(args.grype_reports)
-    print(f"Collected {len(cves)} unique CVEs from {len(args.grype_reports)} report(s).")
-    doc = build_vex(args.app, args.version, args.repo_owner, cves)
+    vulns = collect_vulns(args.grype_reports)
+    print(f"Collected {len(vulns)} unique vulnerabilities from {len(args.grype_reports)} report(s).")
+    doc = build_vex(args.app, args.version, args.repo_owner, vulns)
     with open(args.output, "w") as f:
         json.dump(doc, f, indent=2)
         f.write("\n")
