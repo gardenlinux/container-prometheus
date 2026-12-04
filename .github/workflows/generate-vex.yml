@@ -36,20 +36,9 @@ jobs:
           VERSION="${VERSION:-$(grep -oP '^VERSION="\${VERSION:-\K[^}]+' build-prometheus-fips.sh)}"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
-      - name: Install trivy
-        env:
-          TRIVY_VERSION: '0.77.0'
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          ARCH_TRIVY=$(uname -m | sed 's/x86_64/64bit/;s/aarch64/ARM64/')
-          gh release download "v${TRIVY_VERSION}" \
-              --repo aquasecurity/trivy \
-              --pattern "trivy_${TRIVY_VERSION}_Linux-${ARCH_TRIVY}.tar.gz" \
-              --pattern "trivy_${TRIVY_VERSION}_checksums.txt" \
-              --dir /tmp/trivy-install
-          grep "trivy_${TRIVY_VERSION}_Linux-${ARCH_TRIVY}.tar.gz" /tmp/trivy-install/trivy_${TRIVY_VERSION}_checksums.txt | \
-              (cd /tmp/trivy-install && sha256sum -c)
-          tar -xzf "/tmp/trivy-install/trivy_${TRIVY_VERSION}_Linux-${ARCH_TRIVY}.tar.gz" -C /usr/local/bin trivy
+      - uses: aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514  # v0.2.6
+        with:
+          version: 0.77.0
 
       - name: Generate VEX per image
         env:
