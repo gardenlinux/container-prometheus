@@ -63,11 +63,12 @@ def parse_args():
 
 
 def collect_vulns(trivy_reports):
-    """Return a dict of vuln-ID -> {description, severity, source_url, trivy_status}.
+    """Return a dict of vuln-ID -> {description, severity, source_url, trivy_status, packages}.
 
     Only includes findings with Status in INCLUDED_STATUSES.
-    Deduplicates across arches: first occurrence wins (both arches share the same
-    package version and therefore the same triage status).
+    All affected packages are collected per CVE across all reports and arches.
+    Packages are deduplicated by purl so the same package appearing in both arch
+    reports is only listed once.
     """
     vulns = {}
     for path in trivy_reports:
@@ -79,14 +80,30 @@ def collect_vulns(trivy_reports):
                 if status not in INCLUDED_STATUSES:
                     continue
                 vuln_id = vuln.get("VulnerabilityID", "")
-                if not vuln_id or vuln_id in vulns:
+                if not vuln_id:
                     continue
-                vulns[vuln_id] = {
-                    "description": vuln.get("Description", ""),
-                    "severity": vuln.get("Severity", ""),
-                    "source_url": vuln.get("PrimaryURL", ""),
-                    "trivy_status": status,
+
+                pkg_purl = (vuln.get("PkgIdentifier") or {}).get("PURL", "")
+                pkg = {
+                    "purl": pkg_purl,
+                    "name": vuln.get("PkgName", ""),
+                    "installed_version": vuln.get("InstalledVersion", ""),
+                    "fixed_version": vuln.get("FixedVersion", "") or "",
                 }
+
+                if vuln_id not in vulns:
+                    vulns[vuln_id] = {
+                        "description": vuln.get("Description", ""),
+                        "severity": vuln.get("Severity", ""),
+                        "source_url": vuln.get("PrimaryURL", ""),
+                        "trivy_status": status,
+                        "packages": {},
+                    }
+
+                # deduplicate packages by purl across arches
+                key = pkg_purl or pkg["name"]
+                vulns[vuln_id]["packages"].setdefault(key, pkg)
+
     return vulns
 
 
@@ -103,6 +120,18 @@ def build_vex(app, version, repo_owner, digest, vulns):
     for vuln_id, meta in sorted(vulns.items()):
         cdx_state, detail = STATUS_MAP[meta["trivy_status"]]
 
+        # Container purl is the primary affects ref; package purls follow as evidence
+        affects = [{"ref": image_bom_ref}]
+        for pkg in sorted(meta["packages"].values(), key=lambda p: p["purl"] or p["name"]):
+            pkg_ref = pkg["purl"] or pkg["name"]
+            pkg_affect = {
+                "ref": pkg_ref,
+                "versions": [{"version": pkg["installed_version"], "status": "affected"}],
+            }
+            if pkg["fixed_version"]:
+                pkg_affect["versions"].append({"version": pkg["fixed_version"], "status": "unaffected"})
+            affects.append(pkg_affect)
+
         entry = {
             "bom-ref": vuln_id,
             "id": vuln_id,
@@ -112,7 +141,7 @@ def build_vex(app, version, repo_owner, digest, vulns):
                 "firstIssued": now,
                 "lastUpdated": now,
             },
-            "affects": [{"ref": image_bom_ref}],
+            "affects": affects,
             "properties": [
                 {"name": "trivy:status", "value": meta["trivy_status"]},
             ],
