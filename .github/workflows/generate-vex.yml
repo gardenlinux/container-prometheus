@@ -40,13 +40,12 @@ jobs:
         with:
           version: v0.77.0
 
-      - name: Generate VEX per image
+      - name: Generate VEX per image and arch
         env:
           VERSION: ${{ steps.version.outputs.version }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO_OWNER: ${{ github.repository_owner }}
         run: |
-          # Discover all image names from release SBOM assets (one entry per amd64 SBOM)
           IMAGE_NAMES=$(gh release view "v${VERSION}" \
             --repo "${{ github.repository }}" \
             --json assets \
@@ -79,24 +78,12 @@ jobs:
                 --quiet \
                 "/tmp/sbom/${IMAGE_NAME}-${VERSION}-${ARCH}.cdx.json"
             done
-
-            # Strip gl-fips- prefix to get the --app value
-            APP="${IMAGE_NAME#gl-fips-}"
-
-            python3 generate-vex.py \
-              --trivy-report "/tmp/trivy-${IMAGE_NAME}-amd64.json" \
-              --trivy-report "/tmp/trivy-${IMAGE_NAME}-arm64.json" \
-              --app "${APP}" \
-              --version "${VERSION}" \
-              --repo-owner "${REPO_OWNER}" \
-              --digest "${DIGEST}" \
-              --output "/tmp/${IMAGE_NAME}-${VERSION}.vex.cdx.json"
           done
 
       - name: Attest VEX files
         uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be  # v2
         with:
-          subject-path: /tmp/gl-fips-*-${{ steps.version.outputs.version }}.vex.cdx.json
+          subject-path: /tmp/gl-fips-*-${{ steps.version.outputs.version }}-*.vex.cdx.json
 
       - name: Attach VEX files to release
         env:
@@ -106,4 +93,4 @@ jobs:
           gh release upload "v${VERSION}" \
             --repo "${{ github.repository }}" \
             --clobber \
-            /tmp/gl-fips-*-${VERSION}.vex.cdx.json
+            /tmp/gl-fips-*-${VERSION}-*.vex.cdx.json
